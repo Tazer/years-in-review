@@ -170,14 +170,22 @@ func (db *DB) GetOrgInfo() (*models.OrgOverview, error) {
 		CreatedAt:   createdAt.String,
 	}
 
-	// Get years with data
-	rows, err := db.conn.Query(`SELECT DISTINCT strftime('%Y', date) as year FROM commits ORDER BY year`)
+	// Get years with data including commit and PR counts
+	rows, err := db.conn.Query(`
+		SELECT
+			strftime('%Y', date) as year,
+			COUNT(*) as commits,
+			(SELECT COUNT(*) FROM pull_requests WHERE strftime('%Y', created_at) = strftime('%Y', c.date)) as prs
+		FROM commits c
+		GROUP BY strftime('%Y', date)
+		ORDER BY year
+	`)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
-			var year int
-			if err := rows.Scan(&year); err == nil {
-				overview.Years = append(overview.Years, year)
+			var ys models.YearSummary
+			if err := rows.Scan(&ys.Year, &ys.Commits, &ys.PRs); err == nil {
+				overview.Years = append(overview.Years, ys)
 			}
 		}
 	}

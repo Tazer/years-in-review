@@ -19,6 +19,12 @@
     const emojis = ['🚀', '💫', '✨', '🎯', '💻', '🎉', '🌟', '⚡'];
     return emojis[year % emojis.length];
   }
+
+  function formatNumber(n: number): string {
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+    if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
+    return n.toString();
+  }
 </script>
 
 {#if visible}
@@ -50,19 +56,29 @@
     <section class="years-section" in:fly={{ y: 40, duration: 800, delay: 600 }}>
       <h2>Choose a Year</h2>
       <div class="years-grid">
-        {#each (orgData?.years || []).slice().reverse() as year, i}
+        {#each (orgData?.years || []).slice().reverse() as yearData, i}
           <button
             class="year-card"
-            class:hovered={hoveredYear === year}
-            on:click={() => onSelectYear(year)}
-            on:mouseenter={() => hoveredYear = year}
+            class:hovered={hoveredYear === yearData.year}
+            on:click={() => onSelectYear(yearData.year)}
+            on:mouseenter={() => hoveredYear = yearData.year}
             on:mouseleave={() => hoveredYear = null}
             in:fly={{ y: 30, duration: 500, delay: 700 + i * 100 }}
           >
-            <span class="year-emoji">{getYearEmoji(year)}</span>
-            <span class="year-number">{year}</span>
+            <span class="year-emoji">{getYearEmoji(yearData.year)}</span>
+            <span class="year-number">{yearData.year}</span>
+            <div class="year-stats">
+              <span class="stat">
+                <span class="stat-icon">📝</span>
+                {formatNumber(yearData.commits)}
+              </span>
+              <span class="stat">
+                <span class="stat-icon">🔀</span>
+                {formatNumber(yearData.prs)}
+              </span>
+            </div>
             <span class="year-label">
-              {#if year === new Date().getFullYear()}
+              {#if yearData.year === new Date().getFullYear()}
                 Current Year
               {:else}
                 View Review
@@ -247,6 +263,28 @@
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
+  }
+
+  .year-stats {
+    display: flex;
+    gap: 1rem;
+    margin: 0.25rem 0;
+  }
+
+  .year-stats .stat {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.85rem;
+    color: #8b949e;
+  }
+
+  .year-stats .stat-icon {
+    font-size: 0.8rem;
+  }
+
+  .year-card:hover .year-stats .stat {
+    color: #e6edf3;
   }
 
   .year-label {

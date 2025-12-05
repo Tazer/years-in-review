@@ -1,4 +1,4 @@
-module github.com/years-in-review
+module github.com/tazer/years-in-review
 
 go 1.25.4
 

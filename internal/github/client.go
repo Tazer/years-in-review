@@ -84,10 +84,10 @@ func (c *Client) GetOrgOverview(ctx context.Context) (*models.OrgOverview, error
 		createdTime = time.Now().AddDate(-5, 0, 0) // Default to 5 years ago
 	}
 
-	years := []int{}
+	years := []models.YearSummary{}
 	currentYear := time.Now().Year()
 	for y := createdTime.Year(); y <= currentYear; y++ {
-		years = append(years, y)
+		years = append(years, models.YearSummary{Year: y})
 	}
 
 	// Get member count

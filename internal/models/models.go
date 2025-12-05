@@ -59,15 +59,21 @@ type FunFact struct {
 	Value       string `json:"value"`
 }
 
+type YearSummary struct {
+	Year    int `json:"year"`
+	Commits int `json:"commits"`
+	PRs     int `json:"prs"`
+}
+
 type OrgOverview struct {
-	Name        string      `json:"name"`
-	Description string      `json:"description"`
-	AvatarURL   string      `json:"avatarUrl"`
-	CreatedAt   string      `json:"createdAt"`
-	TotalRepos  int         `json:"totalRepos"`
-	TotalMembers int        `json:"totalMembers"`
-	Years       []int       `json:"years"`
-	AllTimeStats AllTimeStats `json:"allTimeStats"`
+	Name         string        `json:"name"`
+	Description  string        `json:"description"`
+	AvatarURL    string        `json:"avatarUrl"`
+	CreatedAt    string        `json:"createdAt"`
+	TotalRepos   int           `json:"totalRepos"`
+	TotalMembers int           `json:"totalMembers"`
+	Years        []YearSummary `json:"years"`
+	AllTimeStats AllTimeStats  `json:"allTimeStats"`
 }
 
 type AllTimeStats struct {
