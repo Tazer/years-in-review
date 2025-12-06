@@ -4,6 +4,7 @@
 
   export let orgData: any;
   export let onSelectYear: (year: number) => void;
+  export let onSelectTotal: () => void;
 
   let visible = false;
   let hoveredYear: number | null = null;
@@ -87,6 +88,16 @@
             <div class="card-glow"></div>
           </button>
         {/each}
+      </div>
+
+      <!-- All Time Button -->
+      <div class="all-time-section" in:fly={{ y: 30, duration: 500, delay: 900 }}>
+        <button class="all-time-card" on:click={onSelectTotal}>
+          <span class="all-time-emoji">🏆</span>
+          <span class="all-time-title">All Time Stats</span>
+          <span class="all-time-subtitle">View the complete history</span>
+          <div class="card-glow"></div>
+        </button>
       </div>
     </section>
 
@@ -299,6 +310,62 @@
     padding: 2rem;
     color: #484f58;
     font-size: 0.9rem;
+  }
+
+  .all-time-section {
+    margin-top: 2.5rem;
+    display: flex;
+    justify-content: center;
+  }
+
+  .all-time-card {
+    position: relative;
+    background: linear-gradient(145deg, rgba(40, 22, 34, 0.9), rgba(25, 13, 23, 0.95));
+    border: 2px solid rgba(247, 120, 186, 0.4);
+    border-radius: 20px;
+    padding: 2rem 4rem;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    overflow: hidden;
+  }
+
+  .all-time-card:hover {
+    transform: translateY(-8px) scale(1.02);
+    border-color: rgba(247, 120, 186, 0.8);
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4),
+                0 0 40px rgba(247, 120, 186, 0.2);
+  }
+
+  .all-time-card .card-glow {
+    background: radial-gradient(circle at 50% 0%, rgba(247, 120, 186, 0.2), transparent 70%);
+  }
+
+  .all-time-emoji {
+    font-size: 3rem;
+    filter: drop-shadow(0 0 10px rgba(247, 120, 186, 0.5));
+    transition: transform 0.3s ease;
+  }
+
+  .all-time-card:hover .all-time-emoji {
+    transform: scale(1.2) rotate(-5deg);
+  }
+
+  .all-time-title {
+    font-size: 1.5rem;
+    font-weight: 700;
+    background: linear-gradient(135deg, #f778ba, #ff7b72, #ffa657);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .all-time-subtitle {
+    font-size: 0.9rem;
+    color: #8b949e;
   }
 
   @media (max-width: 768px) {

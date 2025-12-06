@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/tazer/years-in-review/internal/models"
@@ -561,4 +562,277 @@ func formatNumber(n int) string {
 		return fmt.Sprintf("%.1fK", float64(n)/1000)
 	}
 	return fmt.Sprintf("%d", n)
+}
+
+// GetAllTimeStats computes stats across all years
+func (db *DB) GetAllTimeStats() (*models.YearStats, error) {
+	stats := &models.YearStats{Year: 0} // Year 0 indicates all-time
+
+	// Total commits
+	err := db.conn.QueryRow(`SELECT COUNT(*) FROM commits`).Scan(&stats.TotalCommits)
+	if err != nil {
+		return nil, err
+	}
+
+	// Total PRs
+	db.conn.QueryRow(`SELECT COUNT(*) FROM pull_requests`).Scan(&stats.TotalPRs)
+
+	// Total Issues
+	db.conn.QueryRow(`SELECT COUNT(*) FROM issues`).Scan(&stats.TotalIssues)
+
+	// Total Repos with activity
+	db.conn.QueryRow(`SELECT COUNT(DISTINCT repo_name) FROM commits`).Scan(&stats.TotalRepos)
+
+	// Top contributors - get all contributors with after-hours stats
+	rows, err := db.conn.Query(`
+		SELECT author_login, author_avatar, COUNT(*) as commit_count,
+		       COALESCE(SUM(additions), 0) as total_adds,
+		       SUM(CASE WHEN CAST(strftime('%H', date) AS INTEGER) < 6
+		                OR CAST(strftime('%H', date) AS INTEGER) >= 15
+		           THEN 1 ELSE 0 END) as after_hours_count
+		FROM commits
+		WHERE author_login != ''
+		GROUP BY author_login
+		ORDER BY commit_count DESC
+	`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var c models.ContributorStats
+			rows.Scan(&c.Username, &c.AvatarURL, &c.Commits, &c.LinesAdded, &c.AfterHoursCommits)
+			stats.TopContributors = append(stats.TopContributors, c)
+		}
+	}
+	stats.TotalContributors = len(stats.TopContributors)
+
+	// Top PR authors
+	prAuthorRows, err := db.conn.Query(`
+		SELECT p.author_login,
+		       COALESCE((SELECT c.author_avatar FROM commits c WHERE c.author_login = p.author_login LIMIT 1), '') as avatar,
+		       COUNT(*) as pr_count
+		FROM pull_requests p
+		WHERE p.author_login != ''
+		GROUP BY p.author_login
+		ORDER BY pr_count DESC
+	`)
+	if err == nil {
+		defer prAuthorRows.Close()
+		for prAuthorRows.Next() {
+			var c models.ContributorStats
+			prAuthorRows.Scan(&c.Username, &c.AvatarURL, &c.PRs)
+			stats.TopPRAuthors = append(stats.TopPRAuthors, c)
+		}
+	}
+
+	// Top reviewers
+	reviewerRows, err := db.conn.Query(`
+		SELECT reviewer_login, reviewer_avatar, COUNT(*) as review_count
+		FROM reviews
+		WHERE reviewer_login != ''
+		  AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'COMMENTED')
+		GROUP BY reviewer_login
+		ORDER BY review_count DESC
+	`)
+	if err == nil {
+		defer reviewerRows.Close()
+		for reviewerRows.Next() {
+			var c models.ContributorStats
+			reviewerRows.Scan(&c.Username, &c.AvatarURL, &c.Reviews)
+			stats.TopReviewers = append(stats.TopReviewers, c)
+		}
+	}
+
+	// Yearly activity instead of monthly
+	yearRows, err := db.conn.Query(`
+		SELECT strftime('%Y', date) as year, COUNT(*) as commits
+		FROM commits
+		GROUP BY strftime('%Y', date)
+		ORDER BY year
+	`)
+	if err == nil {
+		defer yearRows.Close()
+		for yearRows.Next() {
+			var year string
+			var commits int
+			yearRows.Scan(&year, &commits)
+			ma := models.MonthlyActivity{Month: year, Commits: commits}
+
+			// Get PRs for this year
+			db.conn.QueryRow(`
+				SELECT COUNT(*) FROM pull_requests WHERE strftime('%Y', created_at) = ?
+			`, year).Scan(&ma.PRs)
+
+			// Get issues for this year
+			db.conn.QueryRow(`
+				SELECT COUNT(*) FROM issues WHERE strftime('%Y', created_at) = ?
+			`, year).Scan(&ma.Issues)
+
+			stats.MonthlyActivity = append(stats.MonthlyActivity, ma)
+		}
+	}
+
+	// Top repos by all-time commits
+	repoRows, err := db.conn.Query(`
+		SELECT r.name, r.description, r.stars, r.forks,
+		       (SELECT COUNT(*) FROM commits c WHERE c.repo_name = r.name) as commit_count,
+		       (SELECT COUNT(*) FROM pull_requests p WHERE p.repo_name = r.name) as pr_count
+		FROM repos r
+		ORDER BY commit_count DESC
+	`)
+	if err == nil {
+		defer repoRows.Close()
+		for repoRows.Next() {
+			var r models.RepoStats
+			var desc sql.NullString
+			repoRows.Scan(&r.Name, &desc, &r.Stars, &r.Forks, &r.Commits, &r.PRs)
+			r.Description = desc.String
+			if r.Commits > 0 || r.PRs > 0 {
+				stats.TopRepos = append(stats.TopRepos, r)
+			}
+		}
+	}
+
+	// Language breakdown
+	langRows, err := db.conn.Query(`
+		SELECT language, COUNT(*) as count FROM repos WHERE language != '' GROUP BY language ORDER BY count DESC LIMIT 10
+	`)
+	if err == nil {
+		defer langRows.Close()
+		totalLangs := 0
+		var langs []struct {
+			name  string
+			count int
+		}
+		for langRows.Next() {
+			var l struct {
+				name  string
+				count int
+			}
+			langRows.Scan(&l.name, &l.count)
+			langs = append(langs, l)
+			totalLangs += l.count
+		}
+		for _, l := range langs {
+			pct := float64(l.count) / float64(totalLangs) * 100
+			stats.LanguageBreakdown = append(stats.LanguageBreakdown, models.LanguageStats{
+				Name:       l.name,
+				Percentage: pct,
+				LinesCount: l.count,
+				Color:      getLanguageColor(l.name),
+			})
+		}
+	}
+
+	// Calculate after-hours commit percentage
+	var afterHoursCount int
+	db.conn.QueryRow(`
+		SELECT COUNT(*) FROM commits
+		WHERE (CAST(strftime('%H', date) AS INTEGER) < 6 OR CAST(strftime('%H', date) AS INTEGER) >= 15)
+	`).Scan(&afterHoursCount)
+
+	afterHoursPercent := 0.0
+	if stats.TotalCommits > 0 {
+		afterHoursPercent = float64(afterHoursCount) / float64(stats.TotalCommits) * 100
+	}
+
+	// Get first and last commit dates for calculating days
+	var firstCommit, lastCommit string
+	db.conn.QueryRow(`SELECT MIN(date), MAX(date) FROM commits`).Scan(&firstCommit, &lastCommit)
+
+	// Fun facts
+	stats.FunFacts = generateAllTimeFunFacts(stats, afterHoursPercent, firstCommit, lastCommit)
+
+	return stats, nil
+}
+
+func generateAllTimeFunFacts(stats *models.YearStats, afterHoursPercent float64, firstCommit, lastCommit string) []models.FunFact {
+	facts := []models.FunFact{}
+
+	// Calculate total days
+	totalDays := 1
+	if firstCommit != "" && lastCommit != "" {
+		first, err1 := time.Parse(time.RFC3339, firstCommit)
+		last, err2 := time.Parse(time.RFC3339, lastCommit)
+		if err1 == nil && err2 == nil {
+			totalDays = int(last.Sub(first).Hours()/24) + 1
+		}
+	}
+
+	if stats.TotalCommits > 0 && totalDays > 0 {
+		avgPerDay := float64(stats.TotalCommits) / float64(totalDays)
+		facts = append(facts, models.FunFact{
+			Icon:        "🔥",
+			Title:       "Daily Commits",
+			Description: "Average commits per day",
+			Value:       fmt.Sprintf("%.1f", avgPerDay),
+		})
+	}
+
+	if stats.TotalPRs > 0 && totalDays > 0 {
+		prsPerDay := float64(stats.TotalPRs) / float64(totalDays)
+		facts = append(facts, models.FunFact{
+			Icon:        "🔀",
+			Title:       "Daily PRs",
+			Description: "Average PRs per day",
+			Value:       fmt.Sprintf("%.1f", prsPerDay),
+		})
+	}
+
+	if len(stats.TopContributors) > 0 {
+		facts = append(facts, models.FunFact{
+			Icon:        "👑",
+			Title:       "Top Contributor",
+			Description: "Most commits all-time",
+			Value:       stats.TopContributors[0].Username,
+		})
+	}
+
+	// Busiest year
+	busiestYear := ""
+	maxActivity := 0
+	for _, m := range stats.MonthlyActivity {
+		if m.Commits > maxActivity {
+			maxActivity = m.Commits
+			busiestYear = m.Month
+		}
+	}
+	if busiestYear != "" {
+		facts = append(facts, models.FunFact{
+			Icon:        "📈",
+			Title:       "Busiest Year",
+			Description: "Most active year",
+			Value:       busiestYear,
+		})
+	}
+
+	// Total years of activity
+	if len(stats.MonthlyActivity) > 0 {
+		facts = append(facts, models.FunFact{
+			Icon:        "📅",
+			Title:       "Years Active",
+			Description: "Total years of contributions",
+			Value:       fmt.Sprintf("%d", len(stats.MonthlyActivity)),
+		})
+	}
+
+	coffees := stats.TotalCommits / 2
+	if coffees > 0 {
+		facts = append(facts, models.FunFact{
+			Icon:        "☕",
+			Title:       "Coffee Consumed",
+			Description: "Estimated cups of coffee",
+			Value:       formatNumber(coffees),
+		})
+	}
+
+	if afterHoursPercent > 0 {
+		facts = append(facts, models.FunFact{
+			Icon:        "🌙",
+			Title:       "Night Owls",
+			Description: "Commits outside 8am-5pm",
+			Value:       fmt.Sprintf("%.0f%%", afterHoursPercent),
+		})
+	}
+
+	return facts
 }

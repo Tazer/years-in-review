@@ -76,6 +76,17 @@ func main() {
 		json.NewEncoder(w).Encode(stats)
 	})
 
+	http.HandleFunc("/api/total", func(w http.ResponseWriter, r *http.Request) {
+		stats, err := database.GetAllTimeStats()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(stats)
+	})
+
 	// Serve static files from embedded filesystem
 	distFS, err := fs.Sub(staticFiles, "dist")
 	if err != nil {

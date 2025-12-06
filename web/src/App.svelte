@@ -2,8 +2,9 @@
   import { onMount } from 'svelte';
   import Landing from './lib/Landing.svelte';
   import YearReview from './lib/YearReview.svelte';
+  import AllTimeReview from './lib/AllTimeReview.svelte';
 
-  let currentView: 'landing' | 'year' = 'landing';
+  let currentView: 'landing' | 'year' | 'total' = 'landing';
   let selectedYear: number | null = null;
   let orgData: any = null;
   let loading = true;
@@ -26,6 +27,10 @@
     currentView = 'year';
   }
 
+  function selectTotal() {
+    currentView = 'total';
+  }
+
   function goBack() {
     currentView = 'landing';
     selectedYear = null;
@@ -46,9 +51,11 @@
       <p class="hint">Make sure GITHUB_TOKEN and GITHUB_ORG are set correctly.</p>
     </div>
   {:else if currentView === 'landing'}
-    <Landing {orgData} onSelectYear={selectYear} />
+    <Landing {orgData} onSelectYear={selectYear} onSelectTotal={selectTotal} />
   {:else if currentView === 'year' && selectedYear}
     <YearReview year={selectedYear} orgName={orgData?.name} onBack={goBack} />
+  {:else if currentView === 'total'}
+    <AllTimeReview orgName={orgData?.name} onBack={goBack} />
   {/if}
 </main>
 
