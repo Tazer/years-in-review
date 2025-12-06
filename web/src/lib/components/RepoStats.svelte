@@ -1,6 +1,12 @@
 <script lang="ts">
   import { fly } from 'svelte/transition';
 
+  type RepoContributor = {
+    username: string;
+    avatarUrl: string;
+    commits: number;
+  };
+
   export let repos: Array<{
     name: string;
     description: string;
@@ -8,6 +14,7 @@
     forks: number;
     commits: number;
     prs: number;
+    topContributors?: RepoContributor[];
   }> = [];
 
   let expanded = false;
@@ -31,6 +38,24 @@
           <div class="repo-name">{repo.name}</div>
           {#if repo.description}
             <div class="repo-desc">{repo.description}</div>
+          {/if}
+          {#if repo.topContributors && repo.topContributors.length > 0}
+            <div class="repo-contributors">
+              <span class="contributors-label">Top contributors:</span>
+              <div class="contributors-avatars">
+                {#each repo.topContributors.slice(0, 5) as contributor, idx}
+                  <div class="contributor-avatar" title="{contributor.username} ({contributor.commits} commits)" style="z-index: {5 - idx}">
+                    {#if contributor.avatarUrl}
+                      <img src={contributor.avatarUrl} alt={contributor.username} />
+                    {:else}
+                      <div class="avatar-placeholder">
+                        {contributor.username.charAt(0).toUpperCase()}
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            </div>
           {/if}
         </div>
         <div class="repo-stats">
@@ -128,6 +153,61 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .repo-contributors {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.4rem;
+  }
+
+  .contributors-label {
+    font-size: 0.7rem;
+    color: #6e7681;
+  }
+
+  .contributors-avatars {
+    display: flex;
+    align-items: center;
+  }
+
+  .contributor-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 2px solid rgba(22, 27, 34, 0.9);
+    margin-left: -8px;
+    transition: transform 0.2s ease, z-index 0.2s ease;
+    cursor: pointer;
+  }
+
+  .contributor-avatar:first-child {
+    margin-left: 0;
+  }
+
+  .contributor-avatar:hover {
+    transform: scale(1.2);
+    z-index: 10 !important;
+  }
+
+  .contributor-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .contributor-avatar .avatar-placeholder {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(135deg, #58a6ff, #a371f7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: white;
   }
 
   .repo-stats {

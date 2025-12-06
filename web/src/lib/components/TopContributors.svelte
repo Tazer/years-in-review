@@ -1,6 +1,11 @@
 <script lang="ts">
   import { fly, slide } from 'svelte/transition';
 
+  type RepoBreakdown = {
+    repoName: string;
+    count: number;
+  };
+
   export let contributors: Array<{
     username: string;
     avatarUrl: string;
@@ -8,13 +13,23 @@
     prs?: number;
     reviews?: number;
     afterHoursCommits?: number;
+    repoBreakdown?: RepoBreakdown[];
   }> = [];
 
   export let metric: 'commits' | 'prs' | 'reviews' = 'commits';
   export let metricLabel: string = 'commits';
 
   let expanded = false;
+  let activeTooltip: string | null = null;
   $: displayedContributors = expanded ? contributors : contributors.slice(0, 10);
+
+  function showTooltip(username: string) {
+    activeTooltip = username;
+  }
+
+  function hideTooltip() {
+    activeTooltip = null;
+  }
 
   function getValue(contributor: typeof contributors[0]): number {
     if (metric === 'prs') return contributor.prs || 0;
@@ -54,10 +69,15 @@
 <div class="contributors-container">
   <div class="contributors-list" class:expanded>
     {#each displayedContributors as contributor, i (contributor.username)}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="contributor"
         class:top-three={i < 3}
+        class:tooltip-active={activeTooltip === contributor.username}
         in:fly={{ x: -20, duration: 400, delay: Math.min(i, 10) * 50 }}
+        on:mouseenter={() => showTooltip(contributor.username)}
+        on:mouseleave={hideTooltip}
+        role="listitem"
       >
         <div class="rank">
           <span class="medal">{getMedal(i)}</span>
@@ -92,6 +112,20 @@
             style="width: {(getValue(contributor) / getMaxValue()) * 100}%"
           ></div>
         </div>
+
+        {#if activeTooltip === contributor.username && contributor.repoBreakdown && contributor.repoBreakdown.length > 0}
+          <div class="tooltip" in:fly={{ y: -10, duration: 200 }}>
+            <div class="tooltip-header">Repository Breakdown</div>
+            <div class="tooltip-list">
+              {#each contributor.repoBreakdown as repo}
+                <div class="tooltip-item">
+                  <span class="tooltip-repo">{repo.repoName}</span>
+                  <span class="tooltip-count">{formatNumber(repo.count)}</span>
+                </div>
+              {/each}
+            </div>
+          </div>
+        {/if}
       </div>
     {/each}
 
@@ -144,12 +178,18 @@
     border: 1px solid rgba(48, 54, 61, 0.4);
     border-radius: 12px;
     transition: all 0.2s ease;
+    position: relative;
+    cursor: pointer;
   }
 
   .contributor:hover {
     background: rgba(48, 54, 61, 0.3);
     border-color: rgba(88, 166, 255, 0.3);
     transform: translateX(4px);
+  }
+
+  .contributor.tooltip-active {
+    z-index: 50;
   }
 
   .contributor.top-three {
@@ -260,6 +300,60 @@
     border-color: rgba(88, 166, 255, 0.5);
   }
 
+  .tooltip {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    margin-top: 8px;
+    background: rgba(22, 27, 34, 0.98);
+    border: 1px solid rgba(88, 166, 255, 0.3);
+    border-radius: 10px;
+    padding: 0.75rem;
+    min-width: 200px;
+    z-index: 100;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  }
+
+  .tooltip-header {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #8b949e;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 0.5rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+  }
+
+  .tooltip-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .tooltip-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .tooltip-repo {
+    font-size: 0.85rem;
+    color: #58a6ff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 150px;
+  }
+
+  .tooltip-count {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #e6edf3;
+  }
+
   @media (max-width: 600px) {
     .contributor {
       grid-template-columns: 40px 40px 1fr;
@@ -267,6 +361,12 @@
 
     .commits-bar {
       display: none;
+    }
+
+    .tooltip {
+      left: 0;
+      transform: none;
+      min-width: 180px;
     }
   }
 </style>

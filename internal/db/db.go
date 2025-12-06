@@ -293,6 +293,14 @@ func (db *DB) GetYearStats(year int) (*models.YearStats, error) {
 	}
 	stats.TotalContributors = len(stats.TopContributors)
 
+	// Add repo breakdown for top contributors (top 20)
+	for i := range stats.TopContributors {
+		if i >= 20 {
+			break
+		}
+		stats.TopContributors[i].RepoBreakdown = db.getCommitRepoBreakdown(stats.TopContributors[i].Username, yearStr)
+	}
+
 	// Top PR authors - join with commits to get avatar URLs
 	prAuthorRows, err := db.conn.Query(`
 		SELECT p.author_login,
@@ -312,6 +320,14 @@ func (db *DB) GetYearStats(year int) (*models.YearStats, error) {
 		}
 	}
 
+	// Add repo breakdown for top PR authors (top 20)
+	for i := range stats.TopPRAuthors {
+		if i >= 20 {
+			break
+		}
+		stats.TopPRAuthors[i].RepoBreakdown = db.getPRRepoBreakdown(stats.TopPRAuthors[i].Username, yearStr)
+	}
+
 	// Top reviewers (people who reviewed PRs - APPROVED, CHANGES_REQUESTED, or COMMENTED)
 	reviewerRows, err := db.conn.Query(`
 		SELECT reviewer_login, reviewer_avatar, COUNT(*) as review_count
@@ -328,6 +344,14 @@ func (db *DB) GetYearStats(year int) (*models.YearStats, error) {
 			reviewerRows.Scan(&c.Username, &c.AvatarURL, &c.Reviews)
 			stats.TopReviewers = append(stats.TopReviewers, c)
 		}
+	}
+
+	// Add repo breakdown for top reviewers (top 20)
+	for i := range stats.TopReviewers {
+		if i >= 20 {
+			break
+		}
+		stats.TopReviewers[i].RepoBreakdown = db.getReviewRepoBreakdown(stats.TopReviewers[i].Username, yearStr)
 	}
 
 	// Monthly activity - use strftime for proper date extraction
@@ -374,6 +398,11 @@ func (db *DB) GetYearStats(year int) (*models.YearStats, error) {
 				stats.TopRepos = append(stats.TopRepos, r)
 			}
 		}
+	}
+
+	// Add top contributors for each repo (top 5 per repo)
+	for i := range stats.TopRepos {
+		stats.TopRepos[i].TopContributors = db.getRepoTopContributors(stats.TopRepos[i].Name, yearStr, 5)
 	}
 
 	// Language breakdown
@@ -605,6 +634,14 @@ func (db *DB) GetAllTimeStats() (*models.YearStats, error) {
 	}
 	stats.TotalContributors = len(stats.TopContributors)
 
+	// Add repo breakdown for top contributors (top 20)
+	for i := range stats.TopContributors {
+		if i >= 20 {
+			break
+		}
+		stats.TopContributors[i].RepoBreakdown = db.getCommitRepoBreakdown(stats.TopContributors[i].Username, "")
+	}
+
 	// Top PR authors
 	prAuthorRows, err := db.conn.Query(`
 		SELECT p.author_login,
@@ -624,6 +661,14 @@ func (db *DB) GetAllTimeStats() (*models.YearStats, error) {
 		}
 	}
 
+	// Add repo breakdown for top PR authors (top 20)
+	for i := range stats.TopPRAuthors {
+		if i >= 20 {
+			break
+		}
+		stats.TopPRAuthors[i].RepoBreakdown = db.getPRRepoBreakdown(stats.TopPRAuthors[i].Username, "")
+	}
+
 	// Top reviewers
 	reviewerRows, err := db.conn.Query(`
 		SELECT reviewer_login, reviewer_avatar, COUNT(*) as review_count
@@ -640,6 +685,14 @@ func (db *DB) GetAllTimeStats() (*models.YearStats, error) {
 			reviewerRows.Scan(&c.Username, &c.AvatarURL, &c.Reviews)
 			stats.TopReviewers = append(stats.TopReviewers, c)
 		}
+	}
+
+	// Add repo breakdown for top reviewers (top 20)
+	for i := range stats.TopReviewers {
+		if i >= 20 {
+			break
+		}
+		stats.TopReviewers[i].RepoBreakdown = db.getReviewRepoBreakdown(stats.TopReviewers[i].Username, "")
 	}
 
 	// Yearly activity instead of monthly
@@ -690,6 +743,11 @@ func (db *DB) GetAllTimeStats() (*models.YearStats, error) {
 				stats.TopRepos = append(stats.TopRepos, r)
 			}
 		}
+	}
+
+	// Add top contributors for each repo (top 5 per repo)
+	for i := range stats.TopRepos {
+		stats.TopRepos[i].TopContributors = db.getRepoTopContributors(stats.TopRepos[i].Name, "", 5)
 	}
 
 	// Language breakdown
@@ -743,6 +801,179 @@ func (db *DB) GetAllTimeStats() (*models.YearStats, error) {
 	stats.FunFacts = generateAllTimeFunFacts(stats, afterHoursPercent, firstCommit, lastCommit)
 
 	return stats, nil
+}
+
+// getCommitRepoBreakdown returns the repo breakdown for a contributor's commits
+func (db *DB) getCommitRepoBreakdown(username string, yearStr string) []models.RepoBreakdown {
+	var breakdown []models.RepoBreakdown
+	var query string
+	var rows *sql.Rows
+	var err error
+
+	if yearStr == "" {
+		query = `
+			SELECT repo_name, COUNT(*) as count
+			FROM commits
+			WHERE author_login = ?
+			GROUP BY repo_name
+			ORDER BY count DESC
+			LIMIT 5
+		`
+		rows, err = db.conn.Query(query, username)
+	} else {
+		query = `
+			SELECT repo_name, COUNT(*) as count
+			FROM commits
+			WHERE author_login = ? AND strftime('%Y', date) = ?
+			GROUP BY repo_name
+			ORDER BY count DESC
+			LIMIT 5
+		`
+		rows, err = db.conn.Query(query, username, yearStr)
+	}
+
+	if err != nil {
+		return breakdown
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var rb models.RepoBreakdown
+		if err := rows.Scan(&rb.RepoName, &rb.Count); err == nil {
+			breakdown = append(breakdown, rb)
+		}
+	}
+	return breakdown
+}
+
+// getPRRepoBreakdown returns the repo breakdown for a contributor's PRs
+func (db *DB) getPRRepoBreakdown(username string, yearStr string) []models.RepoBreakdown {
+	var breakdown []models.RepoBreakdown
+	var query string
+	var rows *sql.Rows
+	var err error
+
+	if yearStr == "" {
+		query = `
+			SELECT repo_name, COUNT(*) as count
+			FROM pull_requests
+			WHERE author_login = ?
+			GROUP BY repo_name
+			ORDER BY count DESC
+			LIMIT 5
+		`
+		rows, err = db.conn.Query(query, username)
+	} else {
+		query = `
+			SELECT repo_name, COUNT(*) as count
+			FROM pull_requests
+			WHERE author_login = ? AND strftime('%Y', created_at) = ?
+			GROUP BY repo_name
+			ORDER BY count DESC
+			LIMIT 5
+		`
+		rows, err = db.conn.Query(query, username, yearStr)
+	}
+
+	if err != nil {
+		return breakdown
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var rb models.RepoBreakdown
+		if err := rows.Scan(&rb.RepoName, &rb.Count); err == nil {
+			breakdown = append(breakdown, rb)
+		}
+	}
+	return breakdown
+}
+
+// getReviewRepoBreakdown returns the repo breakdown for a contributor's reviews
+func (db *DB) getReviewRepoBreakdown(username string, yearStr string) []models.RepoBreakdown {
+	var breakdown []models.RepoBreakdown
+	var query string
+	var rows *sql.Rows
+	var err error
+
+	if yearStr == "" {
+		query = `
+			SELECT repo_name, COUNT(*) as count
+			FROM reviews
+			WHERE reviewer_login = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'COMMENTED')
+			GROUP BY repo_name
+			ORDER BY count DESC
+			LIMIT 5
+		`
+		rows, err = db.conn.Query(query, username)
+	} else {
+		query = `
+			SELECT repo_name, COUNT(*) as count
+			FROM reviews
+			WHERE reviewer_login = ? AND strftime('%Y', submitted_at) = ?
+			  AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'COMMENTED')
+			GROUP BY repo_name
+			ORDER BY count DESC
+			LIMIT 5
+		`
+		rows, err = db.conn.Query(query, username, yearStr)
+	}
+
+	if err != nil {
+		return breakdown
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var rb models.RepoBreakdown
+		if err := rows.Scan(&rb.RepoName, &rb.Count); err == nil {
+			breakdown = append(breakdown, rb)
+		}
+	}
+	return breakdown
+}
+
+// getRepoTopContributors returns the top contributors for a repository
+func (db *DB) getRepoTopContributors(repoName string, yearStr string, limit int) []models.RepoContributor {
+	var contributors []models.RepoContributor
+	var query string
+	var rows *sql.Rows
+	var err error
+
+	if yearStr == "" {
+		query = `
+			SELECT author_login, author_avatar, COUNT(*) as commit_count
+			FROM commits
+			WHERE repo_name = ? AND author_login != ''
+			GROUP BY author_login
+			ORDER BY commit_count DESC
+			LIMIT ?
+		`
+		rows, err = db.conn.Query(query, repoName, limit)
+	} else {
+		query = `
+			SELECT author_login, author_avatar, COUNT(*) as commit_count
+			FROM commits
+			WHERE repo_name = ? AND strftime('%Y', date) = ? AND author_login != ''
+			GROUP BY author_login
+			ORDER BY commit_count DESC
+			LIMIT ?
+		`
+		rows, err = db.conn.Query(query, repoName, yearStr, limit)
+	}
+
+	if err != nil {
+		return contributors
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var c models.RepoContributor
+		if err := rows.Scan(&c.Username, &c.AvatarURL, &c.Commits); err == nil {
+			contributors = append(contributors, c)
+		}
+	}
+	return contributors
 }
 
 func generateAllTimeFunFacts(stats *models.YearStats, afterHoursPercent float64, firstCommit, lastCommit string) []models.FunFact {

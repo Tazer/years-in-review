@@ -19,23 +19,36 @@ type YearStats struct {
 }
 
 type ContributorStats struct {
-	Username          string `json:"username"`
-	AvatarURL         string `json:"avatarUrl"`
-	Commits           int    `json:"commits"`
-	PRs               int    `json:"prs"`
-	Reviews           int    `json:"reviews"`
-	LinesAdded        int    `json:"linesAdded"`
-	AfterHoursCommits int    `json:"afterHoursCommits"`
+	Username          string          `json:"username"`
+	AvatarURL         string          `json:"avatarUrl"`
+	Commits           int             `json:"commits"`
+	PRs               int             `json:"prs"`
+	Reviews           int             `json:"reviews"`
+	LinesAdded        int             `json:"linesAdded"`
+	AfterHoursCommits int             `json:"afterHoursCommits"`
+	RepoBreakdown     []RepoBreakdown `json:"repoBreakdown,omitempty"`
+}
+
+type RepoBreakdown struct {
+	RepoName string `json:"repoName"`
+	Count    int    `json:"count"`
 }
 
 type RepoStats struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Stars       int      `json:"stars"`
-	Forks       int      `json:"forks"`
-	Commits     int      `json:"commits"`
-	PRs         int      `json:"prs"`
-	Languages   []string `json:"languages"`
+	Name            string            `json:"name"`
+	Description     string            `json:"description"`
+	Stars           int               `json:"stars"`
+	Forks           int               `json:"forks"`
+	Commits         int               `json:"commits"`
+	PRs             int               `json:"prs"`
+	Languages       []string          `json:"languages"`
+	TopContributors []RepoContributor `json:"topContributors,omitempty"`
+}
+
+type RepoContributor struct {
+	Username  string `json:"username"`
+	AvatarURL string `json:"avatarUrl"`
+	Commits   int    `json:"commits"`
 }
 
 type MonthlyActivity struct {
