@@ -8,9 +8,9 @@ Generate beautiful annual review reports for your GitHub organization. See commi
 
 ## Screenshots
 
-| Landing Page | Year Review |
-|:---:|:---:|
-| ![Landing](screenshots/landing.png) | ![Year Review](screenshots/year-review.png) |
+![Landing](screenshots/landing.png)
+
+![Year Review](screenshots/year-review.png)
 
 ## Features
 
